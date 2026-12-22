@@ -35,11 +35,11 @@ const UNIVERSE = [
   "COIN", "MSTR", "SMCI", "ARM", "MU", "INTC", "BA", "GE", "CAT", "GS",
   "MS", "BAC", "CVX", "PEP", "KO", "MRK", "ABBV", "TMO", "ACN", "TXN",
 ];
-const BASKET_SIZE = 8;
+const BASKET_SIZE = 12;
 const GROSS_TARGET = 170000; // dollars of long exposure at full size
 const FIRST_TRANCHE = 0.6;
 const ADD_AFTER_MS = 20 * 60 * 1000;
-const STOP_1 = -450; // flatten attempt 1 below this day profit
+const STOP_1 = -380; // flatten attempt 1 below this day profit
 const STOP_2 = -750; // flatten attempt 2 below this day profit
 const LOCK_HARD = 650; // flatten immediately at/above this profit
 const FLAT_BY_UTC = "20:45"; // mandatory flat, 15 min before the bell
@@ -93,7 +93,7 @@ function posValue(list) {
   return list.reduce((sum, x) => sum + Math.abs(Number(x.market_value ?? x.qty * (x.current_price || x.avg_price || 0))), 0);
 }
 
-async function placeOrder(symbol, side, qty) {
+async function placeSlice(symbol, side, qty) {
   state.seq += 1;
   save();
   const clientOrderId = `mf1.${COMMIT8}.${state.seq}`;
@@ -111,6 +111,17 @@ async function placeOrder(symbol, side, qty) {
   const o = out.order || out;
   log(`order ${side} ${qty} ${symbol} tag=${clientOrderId} status=${o.status} filled=${o.filled_qty}`);
   return o;
+}
+
+// Execute each name in two slices to halve single-print impact.
+async function placeOrder(symbol, side, qty) {
+  const total = Math.floor(Number(qty));
+  if (total < 2) return placeSlice(symbol, side, total);
+  const first = Math.ceil(total / 2);
+  const a = await placeSlice(symbol, side, first);
+  await sleep(400);
+  const b = await placeSlice(symbol, side, total - first);
+  return b || a;
 }
 
 async function quote(sym) {
